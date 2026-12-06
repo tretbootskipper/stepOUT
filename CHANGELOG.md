@@ -11,6 +11,7 @@
 - *Install OpenCascade* button in the add-on preferences; OpenCascade folder defaults to Blender's user scripts folder.
 - Preview accuracy default 0.05 mm (much faster preview; export unchanged).
 - Preview collection is linked to the current scene if it already exists in another scene.
+- Website and README: screenshots of the exported STEP file in Rhino 7 (shaded and environment map).
 
 ## 1.1.0 – 2026-12-06
 

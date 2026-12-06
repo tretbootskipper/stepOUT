@@ -124,6 +124,11 @@
   .point { border-top: 6px solid var(--c); padding-top: 1rem; }
   .point p { color: var(--muted); font-size: 1rem; }
 
+  .rhino { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(1rem, 2.5vw, 2rem); margin-top: 2.25rem; }
+  .rhino figure { margin: 0; }
+  .rhino img { width: 100%; aspect-ratio: 22 / 17; object-fit: cover; border-radius: 6px; }
+  .rhino figcaption { font-size: 0.92rem; color: var(--muted); margin-top: 0.6rem; max-width: 52ch; }
+
   /* packed / unpacked */
   .pack { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(1.5rem, 4vw, 3.5rem); align-items: start; }
   .panel {
@@ -182,7 +187,7 @@
 
   @media (max-width: 880px) {
     .switch button { font-size: 0.85rem; padding: 0.45rem 0.6rem; }
-    .hero, .pack, .two { grid-template-columns: 1fr; }
+    .hero, .pack, .two, .rhino { grid-template-columns: 1fr; }
     .points { grid-template-columns: 1fr; }
     nav.top-nav .hide-sm { display: none; }
   }
@@ -203,6 +208,7 @@
       stepOUT
     </a>
     <nav class="top-nav" aria-label="Main">
+      <a href="#rhino" class="hide-sm">In Rhino</a>
       <a href="#packed" class="hide-sm">Packed or unpacked</a>
       <a href="#install">Install</a>
       <a href="#modifiers" class="hide-sm">Modifiers</a>
@@ -256,6 +262,23 @@
           <h3>STEP that CAD reads</h3>
           <p>One file in millimetres, one named part per object, valid closed solids where the model is closed. Parts that cannot become NURBS are written as exact facets and marked in the list.</p>
         </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="rhino">
+    <div class="wrap">
+      <h2>Opened in Rhino, as surfaces.</h2>
+      <p class="intro">The STEP file of the concept watch, imported into Rhino 7: 4 surfaces and 61 polysurfaces, in millimetres, no rebuilding needed. In the environment map the reflections run across surface borders without breaks; merged regions are curvature-continuous by construction.</p>
+      <div class="rhino">
+        <figure>
+          <img src="img/rhino_shaded.jpg" alt="The concept watch in Rhino 7, shaded display mode, showing the NURBS surface borders as black lines" loading="lazy">
+          <figcaption>Rhino 7, shaded. The black lines are the borders of the NURBS surfaces.</figcaption>
+        </figure>
+        <figure>
+          <img src="img/rhino_matcap.jpg" alt="The concept watch in Rhino 7 with an environment map: smooth, continuous reflections over case, buttons and strap" loading="lazy">
+          <figcaption>Rhino 7, environment map (Matcap). Smooth reflections show the surface quality.</figcaption>
+        </figure>
       </div>
     </div>
   </section>

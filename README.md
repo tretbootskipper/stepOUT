@@ -21,6 +21,12 @@ A concept watch (16 parts with Bevel, Mirror, Subdivision and Boolean modifiers)
 | --- | --- | --- |
 | ![SubD](docs/img/watch_subd.jpg) | ![Packed](docs/img/watch_packed.jpg) | ![Unpacked](docs/img/watch_unpacked.jpg) |
 
+The STEP file of the watch opened in Rhino 7 (4 surfaces, 61 polysurfaces), shaded and with an environment map:
+
+| Rhino 7, shaded | Rhino 7, environment map (Matcap) |
+| --- | --- |
+| ![Rhino shaded](docs/img/rhino_shaded.jpg) | ![Rhino environment map](docs/img/rhino_matcap.jpg) |
+
 The demo handset in [`examples`](examples):
 
 | Blender SubD | Packed: 48 surfaces | Unpacked: 273 surfaces |
