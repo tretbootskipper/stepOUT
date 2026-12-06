@@ -414,15 +414,73 @@ def mirror_shape(shape, o, m):
         out = fused
     return out[0]
 
+def mesh_islands(o, fix_normals=True):
+    """Blender's final mesh, split at non-manifold edges into islands (each one closed if possible).
+    -> list of (V, F, tris) in world coordinates."""
+    import bmesh
+    dg = bpy.context.evaluated_depsgraph_get(); ev = o.evaluated_get(dg); me = ev.to_mesh()
+    try:
+        bm = bmesh.new(); bm.from_mesh(me); bm.transform(o.matrix_world)
+    finally:
+        ev.to_mesh_clear()
+    bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-6)
+    nme = [e for e in bm.edges if not e.is_manifold and not e.is_boundary]
+    if nme:
+        bmesh.ops.split_edges(bm, edges=nme)
+    if fix_normals:
+        bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    bm.faces.index_update(); bm.verts.index_update()
+    tri_of = {}
+    for lt in bm.calc_loop_triangles():
+        tri_of.setdefault(lt[0].face.index, []).append(tuple(l.vert.index for l in lt))
+    seen = set(); out = []
+    for f0 in bm.faces:
+        if f0.index in seen:
+            continue
+        stack = [f0]; isl = []
+        while stack:
+            g = stack.pop()
+            if g.index in seen: continue
+            seen.add(g.index); isl.append(g)
+            for e in g.edges:
+                for h in e.link_faces:
+                    if h.index not in seen: stack.append(h)
+        vmap = {}; V = []; F = []; tris = {}
+        for k, f in enumerate(isl):
+            ids = []
+            for v in f.verts:
+                if v.index not in vmap:
+                    vmap[v.index] = len(V); V.append(tuple(v.co))
+                ids.append(vmap[v.index])
+            F.append(tuple(ids))
+            tris[k] = [tuple(vmap[i] for i in t) for t in tri_of.get(f.index, [])]
+        out.append((V, F, tris))
+    bm.free()
+    return out
+
+def mesh_object_shape(o):
+    """Faceted B-rep of an object's final mesh; every island is sewn on its own.
+    -> (shape, polygon count, free edges)"""
+    parts = []; npoly = 0; free = 0
+    for V, F, tris in mesh_islands(o):
+        sh, fr = mesh_to_shape(V, F, tris); parts.append(sh); npoly += len(F); free += fr
+    if len(parts) == 1:
+        return parts[0], npoly, free
+    cb = BRep_Builder(); c = TopoDS_Compound(); cb.MakeCompound(c)
+    for sh in parts: cb.Add(c, sh)
+    return c, npoly, free
+
+
 def convert(o, max_level=3, merge=True, pole_fit=True, ignore_unsupported=False, _depth=0):
     allm = list(o.modifiers) if hasattr(o, "modifiers") else []
     sub = next((m for m in allm if m.type == "SUBSURF" and m.show_viewport), None)
     if o.type != "MESH" or sub is None:
         if _depth == 0:
             raise Unsupported(f"{o.type} object without Subdivision modifier")
-        V, F, tris = final_mesh(o)
-        shape, free = mesh_to_shape(V, F, tris)
-        log.append(("  " * _depth) + f"{o.name}: polygon cutter, {len(F)} faces, free edges {free}")
+        shape, npoly, free = mesh_object_shape(o)
+        log.append(("  " * _depth) + f"{o.name}: polygon cutter, {npoly} faces, free edges {free}")
+        if free:
+            raise Unsupported(f"cutter {o.name} is not closed ({free} open edges)")
         return shape
     idx = allm.index(sub)
     rest = [m for m in allm[idx + 1:] if m.show_viewport and m.type not in IGNORE]
@@ -504,9 +562,8 @@ def convert_selected(objs, settings, progress=None):
                 out.append((o.name, None, "skipped", str(e)))
             else:
                 try:
-                    V, F, tris = final_mesh(o)
-                    sh, free = mesh_to_shape(V, F, tris)
-                    out.append((o.name, sh, "Mesh", f"{e} -> faceted ({len(F)} polygons)"))
+                    sh, npoly, free = mesh_object_shape(o)
+                    out.append((o.name, sh, "Mesh", f"{e} -> faceted ({npoly} polygons)"))
                 except Exception as e2:
                     out.append((o.name, None, "Error", f"{e}; mesh fallback: {e2}"))
         except Exception as e:

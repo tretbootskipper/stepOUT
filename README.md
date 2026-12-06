@@ -35,7 +35,7 @@ The demo handset in [`examples`](examples):
 
 ## Install
 
-1. Download `stepout_1.2.1.zip` from the [`dist`](dist) folder.
+1. Download `stepout_1.2.2.zip` from the [`dist`](dist) folder.
 2. In Blender: **Edit → Preferences → Add-ons → Install from Disk**, choose the zip and enable **StepOUT - SubD to NURBS / STEP**.
 3. Expand the add-on in the preferences and click **Install OpenCascade**. This downloads [cadquery-ocp](https://pypi.org/project/cadquery-ocp/) 8.0.1 (about 130 MB including dependencies) into Blender's user scripts folder. Blender is blocked for a few minutes while pip runs.
 4. Open the sidebar in the 3D viewport (N) and switch to the **StepOUT** tab.

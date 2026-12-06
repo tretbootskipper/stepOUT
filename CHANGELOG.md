@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.2.2 – 2026-12-06
+
+- Fix: polygon cutters whose parts touch along an edge (for example letters of engraved text) were not closed after sewing, so the Boolean failed and the whole object fell back to dense facets. Meshes are now split at non-manifold edges and sewn island by island.
+- A cutter that is still open after sewing is reported by name in the message.
+
 ## 1.2.1 – 2026-12-06
 
 - Fix: Boolean on an open shell with a non-planar opening failed with a TypeError (TopExp_Explorer) while building the temporary cap.

@@ -5,7 +5,7 @@
 bl_info = {
     "name": "StepOUT - SubD to NURBS / STEP",
     "author": "tretbootskipper",
-    "version": (1, 2, 1),
+    "version": (1, 2, 2),
     "blender": (4, 2, 0),
     "location": "3D Viewport > Sidebar (N) > StepOUT",
     "description": "Converts Subdivision modifier stacks (incl. Mirror, Boolean, Solidify, Bevel) exactly to NURBS and exports STEP",
