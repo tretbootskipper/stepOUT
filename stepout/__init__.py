@@ -5,7 +5,7 @@
 bl_info = {
     "name": "StepOUT - SubD to NURBS / STEP",
     "author": "tretbootskipper",
-    "version": (1, 2, 0),
+    "version": (1, 2, 1),
     "blender": (4, 2, 0),
     "location": "3D Viewport > Sidebar (N) > StepOUT",
     "description": "Converts Subdivision modifier stacks (incl. Mirror, Boolean, Solidify, Bevel) exactly to NURBS and exports STEP",
@@ -316,6 +316,32 @@ class STEPOUT_OT_export(Operator, ExportHelper):
         self.report({"INFO"} if ok else {"ERROR"}, s.last_info)
         return {"FINISHED"} if ok else {"CANCELLED"}
 
+def _item_text(it):
+    return f"{it.obj}: {it.kind}\n{it.msg}".strip()
+
+class STEPOUT_OT_copy_message(Operator):
+    bl_idname = "stepout.copy_message"
+    bl_label = "Copy Message"
+    bl_description = "Copy the message of the active list entry to the clipboard"
+    def execute(self, context):
+        s = context.scene.stepout
+        if not (0 <= s.index < len(s.items)):
+            self.report({"WARNING"}, "No list entry selected"); return {"CANCELLED"}
+        context.window_manager.clipboard = _item_text(s.items[s.index])
+        self.report({"INFO"}, "Message copied"); return {"FINISHED"}
+
+class STEPOUT_OT_copy_report(Operator):
+    bl_idname = "stepout.copy_report"
+    bl_label = "Copy Report"
+    bl_description = "Copy the whole report (all list entries with their messages) to the clipboard"
+    def execute(self, context):
+        s = context.scene.stepout
+        mod = sys.modules.get(__package__)
+        ver = ".".join(str(v) for v in mod.bl_info["version"]) if mod else "?"
+        head = f"StepOUT {ver}, Blender {bpy.app.version_string}\n{s.last_info}\n"
+        context.window_manager.clipboard = head + "\n".join(_item_text(it) for it in s.items)
+        self.report({"INFO"}, f"Report with {len(s.items)} entries copied"); return {"FINISHED"}
+
 # ---------------------------------------------------------------- UI
 class STEPOUT_UL_items(UIList):
     bl_idname = "STEPOUT_UL_items"
@@ -356,8 +382,12 @@ class STEPOUT_PT_panel(Panel):
             if 0 <= s.index < len(s.items):
                 it = s.items[s.index]
                 if it.kind != "NURBS":
-                    for k in range(0, min(len(it.msg), 270), 90):
-                        box.label(text=it.msg[k:k + 90])
+                    first = it.msg.split("\n")[0]
+                    for k in range(0, min(len(first), 270), 90):
+                        box.label(text=first[k:k + 90])
+                r2 = box.row(align=True)
+                r2.operator("stepout.copy_message", text="Copy message", icon="COPYDOWN")
+                r2.operator("stepout.copy_report", text="Copy report", icon="TEXT")
         L.operator("stepout.export_step", icon="EXPORT")
         b = L.box()
         b.prop(s, "show_settings", icon="TRIA_DOWN" if s.show_settings else "TRIA_RIGHT", emboss=False)
@@ -374,7 +404,7 @@ class STEPOUT_PT_object(Panel):
         self.layout.prop(context.object, "stepout_packed")
 
 classes = (STEPOUT_OT_install_occ, STEPOUT_Prefs, STEPOUT_Item, STEPOUT_Settings, STEPOUT_OT_preview, STEPOUT_OT_clear,
-           STEPOUT_OT_set_packed, STEPOUT_OT_export, STEPOUT_UL_items, STEPOUT_PT_panel, STEPOUT_PT_object)
+           STEPOUT_OT_set_packed, STEPOUT_OT_copy_message, STEPOUT_OT_copy_report, STEPOUT_OT_export, STEPOUT_UL_items, STEPOUT_PT_panel, STEPOUT_PT_object)
 
 def menu_export(self, context):
     self.layout.operator(STEPOUT_OT_export.bl_idname, text="STEP (.step) via StepOUT")

@@ -22,7 +22,7 @@ def _s(cls, n):
 
 from OCP.ShapeAnalysis import ShapeAnalysis_FreeBounds
 from OCP.TopExp import TopExp_Explorer
-from OCP.TopAbs import TopAbs_FACE, TopAbs_WIRE, TopAbs_SOLID
+from OCP.TopAbs import TopAbs_FACE, TopAbs_WIRE, TopAbs_SOLID, TopAbs_EDGE
 from OCP.BRepOffsetAPI import BRepOffsetAPI_MakeFilling
 from OCP.GeomAbs import GeomAbs_C0
 
@@ -53,7 +53,7 @@ def cap_faces(shell, tol=1e-4):
         if mf.IsDone():
             caps.append(mf.Face()); continue
         fill = BRepOffsetAPI_MakeFilling()
-        for e in _iter(w, 6):  # TopAbs_EDGE
+        for e in _iter(w, TopAbs_EDGE):
             fill.Add(_s(TopoDS, "Edge")(e), GeomAbs_C0)
         fill.Build()
         if not fill.IsDone():
@@ -64,7 +64,17 @@ def cap_faces(shell, tol=1e-4):
 def boolean_open(shell, tool, op):
     """Boolean on an open shell like Blender: cap temporarily, compute, remove the cap."""
     caps = cap_faces(shell)
-    solid, free = sew_faces([f for f in _iter(shell, TopAbs_FACE)] + caps)
+    # sew shell + caps; sewing may replace the cap faces by copies, so follow its history
+    sew = BRepBuilderAPI_Sewing(1e-4)
+    for f in _iter(shell, TopAbs_FACE): sew.Add(f)
+    for c in caps: sew.Add(c)
+    sew.Perform()
+    sewn_caps = []
+    for c in caps:
+        for cf in _iter(c, TopAbs_FACE):
+            m = sew.Modified(cf)
+            sewn_caps.append(m if not m.IsNull() else cf)
+    solid, free = _solids_from(sew.SewedShape(), sew.NbFreeEdges())
     if free or not is_solid(solid):
         raise RuntimeError(f"capping failed ({free} free edges)")
     b = op(solid, tool); b.Build()
@@ -72,10 +82,13 @@ def boolean_open(shell, tool, op):
         raise RuntimeError("boolean on capped body failed")
     res = b.Shape()
     drop = []
-    for c in caps:
-        for cf in _iter(c, TopAbs_FACE):
-            drop.append(cf); drop.extend(_list(b.Modified(cf)))
-    keep = [f for f in _iter(res, TopAbs_FACE) if not any(f.IsSame(d) for d in drop)]
+    for cf in sewn_caps:
+        for g in _iter(cf, TopAbs_FACE):
+            drop.append(g); drop.extend(_list(b.Modified(g)))
+    allf = list(_iter(res, TopAbs_FACE))
+    keep = [f for f in allf if not any(f.IsSame(d) for d in drop)]
+    if len(keep) == len(allf):
+        raise RuntimeError("the temporary cap could not be removed again")
     out, free = sew_faces(keep)
     return out, len(caps)
 
@@ -231,7 +244,13 @@ def sew_faces(faces, tol=1e-4):
     from OCP.TopAbs import TopAbs_SHELL as _SH
     sew = BRepBuilderAPI_Sewing(tol)
     for f in faces: sew.Add(f)
-    sew.Perform(); sh = sew.SewedShape(); free = sew.NbFreeEdges()
+    sew.Perform()
+    return _solids_from(sew.SewedShape(), sew.NbFreeEdges())
+
+def _solids_from(sh, free):
+    """Closed sewn result -> one solid per closed shell (several -> compound); open -> as is."""
+    from OCP.TopExp import TopExp_Explorer
+    from OCP.TopAbs import TopAbs_SHELL as _SH
     if free:
         return sh, free
     shells = []
@@ -491,7 +510,8 @@ def convert_selected(objs, settings, progress=None):
                 except Exception as e2:
                     out.append((o.name, None, "Error", f"{e}; mesh fallback: {e2}"))
         except Exception as e:
-            out.append((o.name, None, "Error", f"{type(e).__name__}: {e}"))
+            import traceback as _tb
+            out.append((o.name, None, "Error", f"{type(e).__name__}: {e}\n" + _tb.format_exc(limit=-6)))
     return out
 
 _TR = {"\u00c4": "AE", "\u00d6": "OE", "\u00dc": "UE", "\u00e4": "ae", "\u00f6": "oe", "\u00fc": "ue", "\u00df": "ss"}

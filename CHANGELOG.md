@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.2.1 – 2026-12-06
+
+- Fix: Boolean on an open shell with a non-planar opening failed with a TypeError (TopExp_Explorer) while building the temporary cap.
+- Fix: a curved temporary cap could stay in the result after the Boolean, closing the open shell. The cap is now followed through sewing and removed; if that fails, the object falls back with a clear message.
+- *Copy message* and *Copy report* buttons below the object list; unexpected errors include the last lines of the Python traceback.
+
 ## 1.2.0 – 2026-12-06
 
 - Packed / Unpacked per object, stored in the .blend file. Unpacked gives one NURBS surface per cage face.

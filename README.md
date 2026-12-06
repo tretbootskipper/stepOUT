@@ -35,7 +35,7 @@ The demo handset in [`examples`](examples):
 
 ## Install
 
-1. Download `stepout_1.2.0.zip` from the [`dist`](dist) folder.
+1. Download `stepout_1.2.1.zip` from the [`dist`](dist) folder.
 2. In Blender: **Edit → Preferences → Add-ons → Install from Disk**, choose the zip and enable **StepOUT - SubD to NURBS / STEP**.
 3. Expand the add-on in the preferences and click **Install OpenCascade**. This downloads [cadquery-ocp](https://pypi.org/project/cadquery-ocp/) 8.0.1 (about 130 MB including dependencies) into Blender's user scripts folder. Blender is blocked for a few minutes while pip runs.
 4. Open the sidebar in the 3D viewport (N) and switch to the **StepOUT** tab.
@@ -51,6 +51,8 @@ If you already have OpenCascade somewhere else, enter that folder as **OpenCasca
 3. In the list, untick **Packed** for objects you want unpacked. The preview of that object updates on its own. Clicking a row selects the object in the viewport; selecting an object in the viewport highlights its row.
 4. Click **Export STEP**. It exports the selected objects, or every object in the list if nothing is selected, each with its own Packed setting.
 5. **Clear Preview** removes the preview and shows the originals again.
+
+Below the list, **Copy message** copies the message of the selected entry and **Copy report** the whole report, with StepOUT and Blender versions. Paste it into an issue if a model does not convert.
 
 The export is also available under **File → Export → STEP (.step) via StepOUT**. The Packed setting is stored per object in the .blend file and also shown under *Object Properties → StepOUT*.
 
