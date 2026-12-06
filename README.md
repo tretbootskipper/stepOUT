@@ -1,0 +1,109 @@
+# StepOUT
+
+**SubD modelling in Blender, exact NURBS out.** StepOUT is a Blender add-on that turns a Subdivision Surface modifier stack (Mirror, Bevel, Subdivision, Boolean, Solidify) into NURBS surfaces and writes them to a STEP file, without a detour through Rhino or another CAD package.
+
+![A concept watch converted with StepOUT, packed: each colour is one NURBS surface](docs/img/watch_packed.jpg)
+
+Website: **https://tretbootskipper.github.io/stepOUT/**
+
+## Why
+
+Industrial designers like to model free-form shapes in Blender with a modifier stack. As soon as a client needs CAD data, the model has to go to Rhino (ToNURBS) and back. StepOUT does that conversion inside Blender:
+
+- **Exact where it can be.** Regular areas of a Catmull-Clark surface are bicubic B-splines. StepOUT computes them from the cage before the Subdivision modifier, so they are the same surface Blender shows, not a fitted copy. Only at poles (vertices with 3 or 5+ edges) is the surface approximated, within 0.0001 mm.
+- **Your stack, rebuilt in CAD.** Mirror, Boolean, Solidify and Bevel after the Subdivision modifier are redone on the NURBS bodies in OpenCascade, so a Boolean pocket becomes a real NURBS pocket.
+- **Packed or unpacked, per object.** Packed merges regular regions into a few large surfaces. Unpacked gives one NURBS surface per cage face, which is easier to edit further in a NURBS application.
+- **STEP for the client.** AP214, millimetres, one named part per object.
+
+A concept watch (16 parts with Bevel, Mirror, Subdivision and Boolean modifiers) in Blender and as NURBS:
+
+| Blender SubD | Packed: 2,088 surfaces | Unpacked: 10,587 surfaces |
+| --- | --- | --- |
+| ![SubD](docs/img/watch_subd.jpg) | ![Packed](docs/img/watch_packed.jpg) | ![Unpacked](docs/img/watch_unpacked.jpg) |
+
+The demo handset in [`examples`](examples):
+
+| Blender SubD | Packed: 48 surfaces | Unpacked: 273 surfaces |
+| --- | --- | --- |
+| ![SubD](docs/img/subd.png) | ![Packed](docs/img/packed.png) | ![Unpacked](docs/img/unpacked.png) |
+
+## Install
+
+1. Download `stepout_1.2.0.zip` from the [`dist`](dist) folder.
+2. In Blender: **Edit → Preferences → Add-ons → Install from Disk**, choose the zip and enable **StepOUT - SubD to NURBS / STEP**.
+3. Expand the add-on in the preferences and click **Install OpenCascade**. This downloads [cadquery-ocp](https://pypi.org/project/cadquery-ocp/) 8.0.1 (about 130 MB including dependencies) into Blender's user scripts folder. Blender is blocked for a few minutes while pip runs.
+4. Open the sidebar in the 3D viewport (N) and switch to the **StepOUT** tab.
+
+Tested with Blender 5.1 on Windows. Blender 4.2 or newer with Python 3.11 to 3.13 should work wherever cadquery-ocp wheels exist (Windows, Linux, macOS).
+
+If you already have OpenCascade somewhere else, enter that folder as **OpenCascade folder** in the add-on preferences instead.
+
+## Use
+
+1. Select the objects you want to convert.
+2. Click **NURBS Preview**. StepOUT converts them, shows the NURBS surfaces in the collection *StepOUT Preview* (one colour per surface, borders as wire) and lists the objects below the button.
+3. In the list, untick **Packed** for objects you want unpacked. The preview of that object updates on its own. Clicking a row selects the object in the viewport; selecting an object in the viewport highlights its row.
+4. Click **Export STEP**. It exports the selected objects, or every object in the list if nothing is selected, each with its own Packed setting.
+5. **Clear Preview** removes the preview and shows the originals again.
+
+The export is also available under **File → Export → STEP (.step) via StepOUT**. The Packed setting is stored per object in the .blend file and also shown under *Object Properties → StepOUT*.
+
+Try it with [`examples/demo_handset.blend`](examples): the two STEP files next to it are the packed and the unpacked result.
+
+### Settings
+
+| Setting | What it does | Default |
+| --- | --- | --- |
+| Pole refinement levels | Catmull-Clark levels around poles before the rest is closed with ACC patches | 3 |
+| Fit tolerance | Maximum deviation of the surfaces fitted at poles | 0.0001 mm |
+| Sewing tolerance | Tolerance for sewing next to fitted surfaces | 0.001 mm |
+| Unsupported | What happens with objects that cannot become NURBS: *As mesh (faceted)*, *Ignore modifier* or *Skip object* | As mesh |
+| Preview accuracy | Tessellation of the preview only; the export stays exact | 0.05 mm |
+| Hide originals | Hide the originals while the preview is shown | on |
+| Write 2D trim curves | Some CAD applications use them; Rhino does not. The file gets 20–60% larger | off |
+
+Blender units are written 1:1 as millimetres.
+
+## Supported modifiers
+
+Anything before the Subdivision modifier is fine, because StepOUT reads the cage from Blender's own evaluation. After the Subdivision modifier:
+
+| Modifier | Behaviour |
+| --- | --- |
+| Mirror | Reflected in OpenCascade, halves fused |
+| Boolean (object operand) | Difference, Union and Intersect in OpenCascade. The cutter is converted with its own stack. Open shells are capped temporarily, so the result matches Blender |
+| Solidify (Simple, with rim, offset −1 or +1) | Exact normal offset of the NURBS shell. Always converted packed |
+| Bevel (limit Angle or None) | 1 segment becomes a chamfer, more segments a fillet |
+| Smooth by Angle, Weighted Normal, Triangulate, particles | Ignored, they do not change the shape |
+| Displace, Boolean with a collection, Bevel by weight, anything else | Fallback, see *Unsupported* |
+
+Objects without a Subdivision modifier (plain meshes, text) are written as planar facets.
+
+## How it works
+
+1. **Read the cage.** Blender evaluates the stack up to the Subdivision modifier, in world coordinates.
+2. **Regular faces, exact.** A quad with four regular corners and quad neighbours gives an exact bicubic patch from its 4×4 control points. Open boundaries use phantom points and follow Blender's *Boundary Smooth* setting.
+3. **Refine poles.** Faces at poles, triangles and n-gons are subdivided locally, up to three levels; every sub-face that becomes regular is exact again.
+4. **Close the rest.** What remains at a pole is closed with ACC patches (Loop & Schaefer, *Approximating Catmull-Clark Subdivision Surfaces with Bicubic Patches*, 2008), which meet their neighbours without gaps.
+5. **Merge.** Packed: rectangles of regular faces become one C2 B-spline surface with the minimum number of control points. Both modes: the sub-patches of each irregular face are fitted through 17×17 exact points into one surface.
+6. **Sew and rebuild the stack.** OpenCascade sews the faces into solids and redoes Mirror, Boolean, Solidify and Bevel.
+7. **Check and write.** Every result must contain faces and pass OpenCascade's checks before it is written to STEP. Parts whose faces and shells are valid but which fail the final solid check are exported and marked *NURBS!* in the list, so you can look at them in your CAD application.
+
+## Limitations
+
+- Crease values are not evaluated yet. Sharp edges should come from support loops or a Bevel before the Subdivision modifier.
+- A conversion blocks Blender until it is done (a 20-part assembly takes about 50 s).
+- Rhino does not reliably read the compact tessellated meshes of STEP AP242, so fallback meshes are written as planar facets, which makes large meshes heavy.
+
+## Project layout
+
+| Path | Contents |
+| --- | --- |
+| `stepout/` | The add-on: `__init__.py` (Blender UI), `core.py` (subdivision maths, no OpenCascade), `occ.py` (OpenCascade geometry and STEP), `preview.py` (viewport preview) |
+| `dist/` | Installable zip |
+| `examples/` | Demo .blend and its STEP results |
+| `docs/` | Website (GitHub Pages) |
+
+## Licence
+
+StepOUT is free software under the [GNU General Public License v3.0 or later](LICENSE), like Blender itself. It uses [OpenCascade](https://dev.opencascade.org/) through [cadquery-ocp](https://github.com/CadQuery/OCP) (LGPL 2.1), which is installed separately.

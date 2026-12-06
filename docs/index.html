@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>StepOUT – SubD in Blender, exact NURBS out</title>
+<meta name="description" content="StepOUT is a free Blender add-on that converts Subdivision Surface modifier stacks to exact NURBS and exports STEP files for CAD.">
+<meta property="og:title" content="StepOUT – SubD in Blender, exact NURBS out">
+<meta property="og:description" content="Convert Blender SubD models with Mirror, Boolean, Solidify and Bevel to exact NURBS and STEP, without leaving Blender.">
+<meta property="og:image" content="https://tretbootskipper.github.io/stepOUT/img/watch_packed.jpg">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Archivo:ital,wdth,wght@0,62..125,100..900;1,62..125,400&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --viewport: #3f3f3f;     /* Blender viewport grey, identical to the screenshots */
+    --viewport-line: #555555;
+    --paper: #eceef0;
+    --paper-deep: #dfe3e6;
+    --ink: #1e2226;
+    --muted: #59626b;
+    --on-dark: #eef0f1;
+    --on-dark-muted: #b4babf;
+    /* NURBS face colours from the StepOUT preview */
+    --f-lilac: #7b7296;
+    --f-steel: #7892a1;
+    --f-teal: #719791;
+    --f-orchid: #9d7fa8;
+    --f-rose: #947373;
+    --f-sand: #948873;
+    --f-green: #7fa680;
+    --measure: 66ch;
+    --wide: 1180px;
+  }
+  * { box-sizing: border-box; }
+  html { -webkit-text-size-adjust: 100%; }
+  body {
+    margin: 0;
+    font-family: "Archivo", system-ui, sans-serif;
+    font-variation-settings: "wdth" 100;
+    font-size: 1.0625rem;
+    line-height: 1.6;
+    color: var(--ink);
+    background: var(--paper);
+  }
+  img { max-width: 100%; display: block; }
+  a { color: inherit; text-underline-offset: 0.18em; text-decoration-thickness: 1px; }
+  a:hover { text-decoration-thickness: 2px; }
+  :focus-visible { outline: 3px solid var(--f-orchid); outline-offset: 3px; border-radius: 2px; }
+  code, pre { font-family: ui-monospace, "Cascadia Mono", Consolas, monospace; font-size: 0.92em; }
+
+  .wrap { max-width: var(--wide); margin: 0 auto; padding: 0 clamp(1.25rem, 4vw, 2.5rem); }
+
+  /* ---------- header + hero share the viewport grey ---------- */
+  .stage { background: var(--viewport); color: var(--on-dark); }
+  header.top {
+    display: flex; align-items: center; justify-content: space-between; gap: 1rem;
+    padding-top: 1.25rem; padding-bottom: 1.25rem;
+  }
+  .mark {
+    font-weight: 800; font-variation-settings: "wdth" 125; font-size: 1.35rem;
+    letter-spacing: -0.01em; text-decoration: none; display: inline-flex; align-items: center; gap: 0.6rem;
+  }
+  .mark-tiles { display: grid; grid-template-columns: repeat(3, 7px); grid-template-rows: repeat(2, 7px); gap: 2px; }
+  .mark-tiles i { display: block; border-radius: 1px; }
+  nav.top-nav { display: flex; gap: clamp(0.9rem, 2.5vw, 1.8rem); font-size: 0.95rem; }
+  nav.top-nav a { text-decoration: none; color: var(--on-dark-muted); }
+  nav.top-nav a:hover { color: var(--on-dark); }
+
+  .hero {
+    display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(1.5rem, 4vw, 3.5rem);
+    align-items: center; padding-top: clamp(1.5rem, 5vw, 3.5rem); padding-bottom: clamp(2.5rem, 6vw, 4.5rem);
+  }
+  .hero h1 {
+    font-variation-settings: "wdth" 125; font-weight: 800;
+    font-size: clamp(2.3rem, 4.3vw, 3.7rem); line-height: 1.02; letter-spacing: -0.025em;
+    margin: 0 0 1.4rem;
+  }
+  .hero h1 .out { display: block; font-weight: 300; }
+  .hero p.lede { font-size: 1.2rem; line-height: 1.55; color: var(--on-dark-muted); max-width: 34ch; margin: 0 0 2rem; }
+  .actions { display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center; }
+  .btn {
+    display: inline-flex; align-items: center; gap: 0.5rem; padding: 0.8rem 1.25rem; border-radius: 6px;
+    font-weight: 650; text-decoration: none; font-size: 1rem; border: 1.5px solid transparent;
+  }
+  .btn-primary { background: var(--on-dark); color: var(--ink); }
+  .btn-primary:hover { background: #ffffff; text-decoration: none; }
+  .btn-ghost { border-color: var(--viewport-line); color: var(--on-dark); }
+  .btn-ghost:hover { border-color: var(--on-dark-muted); }
+  .meta { margin-top: 1.25rem; font-size: 0.9rem; color: var(--on-dark-muted); }
+
+  /* the one memorable thing: the viewport with a SubD / NURBS switch */
+  .viewer { position: relative; }
+  .viewer-frame { position: relative; aspect-ratio: 1 / 1; }
+  .viewer-frame img {
+    position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover;
+    opacity: 0; transition: opacity 380ms ease;
+  }
+  .viewer-frame img.on { opacity: 1; }
+  .switch {
+    display: inline-flex; padding: 4px; gap: 4px; border-radius: 8px; background: #2f2f2f;
+    border: 1px solid var(--viewport-line); margin-bottom: 0.9rem;
+  }
+  .switch button {
+    font: inherit; font-size: 0.95rem; font-weight: 600; color: var(--on-dark-muted);
+    background: transparent; border: 0; border-radius: 5px; padding: 0.45rem 0.95rem; cursor: pointer;
+  }
+  .switch button[aria-pressed="true"] { background: #5a5a5a; color: var(--on-dark); }
+  .viewer-note { font-size: 0.85rem; color: #8f969c; margin: 0.2rem 0 0; max-width: 52ch; }
+  .viewer-caption { font-size: 0.95rem; color: var(--on-dark-muted); min-height: 3.2em; margin: 0.6rem 0 0; max-width: 52ch; }
+
+  /* ---------- body sections on paper ---------- */
+  section { padding: clamp(3.5rem, 8vw, 6rem) 0; }
+  section + section { border-top: 1px solid var(--paper-deep); }
+  h2 {
+    font-variation-settings: "wdth" 115; font-weight: 750; font-size: clamp(1.75rem, 3.2vw, 2.4rem);
+    line-height: 1.1; letter-spacing: -0.015em; margin: 0 0 1.25rem; max-width: 22ch;
+  }
+  h3 { font-variation-settings: "wdth" 110; font-weight: 700; font-size: 1.2rem; line-height: 1.25; margin: 0 0 0.5rem; }
+  p { margin: 0 0 1rem; max-width: var(--measure); }
+  .intro { font-size: 1.2rem; color: var(--muted); max-width: 58ch; }
+
+  .points { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: clamp(1.5rem, 3vw, 3rem); margin-top: 2.5rem; }
+  .point { border-top: 6px solid var(--c); padding-top: 1rem; }
+  .point p { color: var(--muted); font-size: 1rem; }
+
+  /* packed / unpacked */
+  .pack { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 7fr); gap: clamp(1.5rem, 4vw, 3.5rem); align-items: start; }
+  .panel {
+    background: #303030; color: #dcdcdc; border-radius: 6px; padding: 0.8rem; font-size: 0.86rem;
+    font-family: system-ui, sans-serif; max-width: 26rem; margin: 1.5rem 0 1rem; border: 1px solid #262626;
+  }
+  .panel-title { color: #f0f0f0; font-weight: 600; margin: 0 0 0.6rem; }
+  .panel-info { color: #a8a8a8; margin: 0 0 0.5rem; font-size: 0.8rem; }
+  .row {
+    display: grid; grid-template-columns: 1fr auto auto; gap: 0.9rem; align-items: center;
+    padding: 0.35rem 0.5rem; border-radius: 3px;
+  }
+  .row.active { background: #4772b3; color: #ffffff; }
+  .row .n { display: flex; align-items: center; gap: 0.45rem; min-width: 0; }
+  .row .n span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .tick { width: 12px; height: 12px; flex: none; border-radius: 2px; background: var(--f-green); }
+  .row .faces { color: inherit; opacity: 0.8; font-variant-numeric: tabular-nums; }
+  .row label { display: inline-flex; align-items: center; gap: 0.35rem; cursor: pointer; }
+  .row input { accent-color: #4772b3; width: 15px; height: 15px; margin: 0; cursor: pointer; }
+  .row.dim { color: #8a8a8a; }
+  .panel-note { color: #a8a8a8; font-size: 0.8rem; margin: 0.6rem 0 0; }
+  .pack-figure { margin: 0; background: var(--viewport); border-radius: 6px; overflow: hidden; }
+  .pack-figure img { aspect-ratio: 4 / 3; object-fit: cover; width: 100%; }
+  .pack-figure figcaption { color: var(--on-dark-muted); font-size: 0.92rem; padding: 0.75rem 1rem 0.9rem; }
+
+  /* steps: these really are sequences */
+  ol.steps { list-style: none; counter-reset: s; padding: 0; margin: 2rem 0 0; display: grid; gap: 1.4rem; max-width: 760px; }
+  ol.steps > li { counter-increment: s; display: grid; grid-template-columns: 2.6rem 1fr; gap: 1rem; }
+  ol.steps > li::before {
+    content: counter(s); font-variation-settings: "wdth" 125; font-weight: 800; font-size: 1.5rem; line-height: 1.3;
+    color: var(--f-lilac);
+  }
+  ol.steps p { margin: 0; color: var(--muted); }
+  ol.steps strong { color: var(--ink); }
+  pre {
+    background: var(--ink); color: #e7e9eb; padding: 0.9rem 1.1rem; border-radius: 6px; overflow-x: auto; margin: 0.6rem 0 0;
+  }
+
+  /* modifier table */
+  .table-wrap { overflow-x: auto; margin-top: 1.5rem; }
+  table { border-collapse: collapse; width: 100%; max-width: 980px; font-size: 0.98rem; }
+  th, td { text-align: left; padding: 0.75rem 1rem 0.75rem 0; border-bottom: 1px solid var(--paper-deep); vertical-align: top; }
+  th { font-weight: 700; font-variation-settings: "wdth" 110; }
+  td:first-child { font-weight: 600; white-space: nowrap; padding-right: 2rem; }
+  .yes::before, .fb::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 50%; margin-right: 0.5rem; vertical-align: 0.08em; }
+  .yes::before { background: var(--f-green); }
+  .fb::before { background: var(--f-sand); }
+
+  .two { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: clamp(1.5rem, 4vw, 4rem); }
+  ul.plain { padding-left: 1.1rem; margin: 0; max-width: var(--measure); }
+  ul.plain li { margin-bottom: 0.6rem; color: var(--muted); }
+
+  footer { background: var(--viewport); color: var(--on-dark-muted); padding: 2.5rem 0; font-size: 0.95rem; }
+  footer .wrap { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 1rem; }
+  footer a { color: var(--on-dark); }
+
+  @media (max-width: 880px) {
+    .switch button { font-size: 0.85rem; padding: 0.45rem 0.6rem; }
+    .hero, .pack, .two { grid-template-columns: 1fr; }
+    .points { grid-template-columns: 1fr; }
+    nav.top-nav .hide-sm { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .viewer-frame img { transition: none; }
+  }
+</style>
+</head>
+<body>
+
+<div class="stage">
+  <header class="top wrap">
+    <a class="mark" href="#" aria-label="StepOUT home">
+      <span class="mark-tiles" aria-hidden="true">
+        <i style="background:var(--f-lilac)"></i><i style="background:var(--f-teal)"></i><i style="background:var(--f-sand)"></i>
+        <i style="background:var(--f-orchid)"></i><i style="background:var(--f-green)"></i><i style="background:var(--f-steel)"></i>
+      </span>
+      stepOUT
+    </a>
+    <nav class="top-nav" aria-label="Main">
+      <a href="#packed" class="hide-sm">Packed or unpacked</a>
+      <a href="#install">Install</a>
+      <a href="#modifiers" class="hide-sm">Modifiers</a>
+      <a href="https://github.com/tretbootskipper/stepOUT">GitHub</a>
+    </nav>
+  </header>
+
+  <div class="hero wrap">
+    <div>
+      <h1>SubD in Blender. <span class="out">Exact NURBS out.</span></h1>
+      <p class="lede">A free Blender add-on that turns your Subdivision modifier stack into NURBS and STEP for CAD, without the trip through Rhino.</p>
+      <div class="actions">
+        <a class="btn btn-primary" href="https://github.com/tretbootskipper/stepOUT/raw/main/dist/stepout_1.2.0.zip">Download add-on</a>
+        <a class="btn btn-ghost" href="https://github.com/tretbootskipper/stepOUT">View source</a>
+      </div>
+      <p class="meta">Version 1.2.0 for Blender 4.2 and newer. GPL-3.0.</p>
+    </div>
+
+    <div class="viewer">
+      <div class="switch" role="group" aria-label="Show the demo model as">
+        <button type="button" data-view="subd" aria-pressed="false">Blender SubD</button>
+        <button type="button" data-view="packed" aria-pressed="true">NURBS, packed</button>
+        <button type="button" data-view="unpacked" aria-pressed="false">NURBS, unpacked</button>
+      </div>
+      <div class="viewer-frame">
+        <img data-img="subd" src="img/watch_subd.jpg" alt="Concept watch in Blender as subdivision surfaces: case, buttons, strap loops and a textured strap" loading="eager">
+        <img data-img="packed" class="on" src="img/watch_packed.jpg" alt="The same watch converted to packed NURBS, each surface in its own colour" loading="eager">
+        <img data-img="unpacked" src="img/watch_unpacked.jpg" alt="The same watch converted to unpacked NURBS, one surface per cage face, each in its own colour" loading="eager">
+      </div>
+      <p class="viewer-caption" aria-live="polite" id="caption">Packed: 2,088 NURBS surfaces across 11 parts. Each colour is one surface.</p>
+      <p class="viewer-note">The stitched straps and the engraved text use Displace or are plain meshes, so StepOUT writes them as exact facets.</p>
+    </div>
+  </div>
+</div>
+
+<main>
+  <section id="what">
+    <div class="wrap">
+      <h2>The surface Blender shows is the surface you send.</h2>
+      <p class="intro">You keep modelling the way you like: a cage, support loops, Mirror, Subdivision, a Boolean or two. When the client asks for CAD data, select the objects and export.</p>
+      <div class="points">
+        <div class="point" style="--c: var(--f-teal)">
+          <h3>Exact, not fitted</h3>
+          <p>Regular areas of a Catmull-Clark surface are bicubic B-splines. StepOUT computes them from the cage, so they match Blender to within rounding. Only around poles is the surface approximated, within 0.0001 mm.</p>
+        </div>
+        <div class="point" style="--c: var(--f-orchid)">
+          <h3>Your stack, redone in CAD</h3>
+          <p>Mirror, Boolean, Solidify and Bevel after the Subdivision modifier are rebuilt on the NURBS bodies with OpenCascade. A Boolean pocket becomes a real NURBS pocket.</p>
+        </div>
+        <div class="point" style="--c: var(--f-sand)">
+          <h3>STEP that CAD reads</h3>
+          <p>One file in millimetres, one named part per object, valid closed solids where the model is closed. Parts that cannot become NURBS are written as exact facets and marked in the list.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="packed">
+    <div class="wrap pack">
+      <div>
+        <h2>Packed or unpacked, per object.</h2>
+        <p>Packed merges regular regions into a few large surfaces: clean data for the client. Unpacked keeps one NURBS surface per cage face, so the layout you modelled carries over to Rhino, Alias or Fusion for further work.</p>
+        <p>After <strong>NURBS Preview</strong>, every converted object appears in a list. Untick <strong>Packed</strong> and the preview of that object updates; the export uses the same setting.</p>
+        <div class="panel" aria-label="Example of the StepOUT object list">
+          <p class="panel-title">SubD to NURBS / STEP</p>
+          <p class="panel-info">3 objects in 6.1s: 3 NURBS</p>
+          <div class="row active" id="demo-row">
+            <span class="n"><span class="tick" aria-hidden="true"></span><span>Demo_Body</span></span>
+            <span class="faces" id="demo-faces">48 faces</span>
+            <label><input type="checkbox" id="demo-packed" checked> Packed</label>
+          </div>
+          <div class="row">
+            <span class="n"><span class="tick" aria-hidden="true"></span><span>Button_Cap</span></span>
+            <span class="faces">27 faces</span>
+            <label><input type="checkbox" checked> Packed</label>
+          </div>
+          <div class="row">
+            <span class="n"><span class="tick" aria-hidden="true"></span><span>Back_Cover</span></span>
+            <span class="faces">1616 faces</span>
+            <label><input type="checkbox"> Packed</label>
+          </div>
+          <p class="panel-note">Try the checkbox on Demo_Body.</p>
+        </div>
+      </div>
+      <figure class="pack-figure">
+        <img id="pack-img" src="img/packed.png" alt="Demo handset, packed: 48 NURBS surfaces">
+        <figcaption id="pack-caption">Packed: 48 surfaces. Corners at poles keep their own surface.</figcaption>
+      </figure>
+    </div>
+  </section>
+
+  <section id="install">
+    <div class="wrap two">
+      <div>
+        <h2>Install in four steps.</h2>
+        <ol class="steps">
+          <li><p><strong>Download</strong> <a href="https://github.com/tretbootskipper/stepOUT/raw/main/dist/stepout_1.2.0.zip">stepout_1.2.0.zip</a>.</p></li>
+          <li><p><strong>Install the zip</strong> in Blender under Edit, Preferences, Add-ons, Install from Disk, and enable <em>StepOUT - SubD to NURBS / STEP</em>.</p></li>
+          <li><p><strong>Install OpenCascade</strong> with the button in the add-on preferences. It downloads cadquery-ocp 8.0.1, about 130 MB, and Blender waits a few minutes while pip runs.</p></li>
+          <li><p><strong>Open the StepOUT tab</strong> in the 3D viewport sidebar (N), select objects and click NURBS Preview or Export STEP.</p></li>
+        </ol>
+      </div>
+      <div>
+        <h2>Then, per job.</h2>
+        <ol class="steps">
+          <li><p><strong>Select</strong> the objects for the client.</p></li>
+          <li><p><strong>NURBS Preview</strong> shows every surface in its own colour and lists the objects with their result.</p></li>
+          <li><p><strong>Choose packed or unpacked</strong> per object in the list.</p></li>
+          <li><p><strong>Export STEP</strong> writes one file in millimetres. Blender units are taken as millimetres.</p></li>
+        </ol>
+        <p style="margin-top:1.6rem">Already have OpenCascade? Point the add-on preferences to its folder instead, or install it yourself:</p>
+        <pre><code>python -m pip install --target &lt;folder&gt; cadquery-ocp==8.0.1.1.0</code></pre>
+      </div>
+    </div>
+  </section>
+
+  <section id="modifiers">
+    <div class="wrap">
+      <h2>What happens to each modifier.</h2>
+      <p class="intro">Anything before the Subdivision modifier is fine, because StepOUT reads the cage from Blender's own evaluation. After it:</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th scope="col">Modifier</th><th scope="col">Result</th></tr></thead>
+          <tbody>
+            <tr><td class="yes">Mirror</td><td>Reflected in OpenCascade, halves fused.</td></tr>
+            <tr><td class="yes">Boolean</td><td>Difference, Union and Intersect with an object. The cutter is converted with its own stack. Open shells are capped for the operation, so the result matches Blender.</td></tr>
+            <tr><td class="yes">Solidify</td><td>Exact normal offset of the NURBS shell (Simple mode, with rim, offset −1 or +1). Always packed.</td></tr>
+            <tr><td class="yes">Bevel</td><td>Chamfer for one segment, fillet for more; edges chosen by angle like Blender.</td></tr>
+            <tr><td class="yes">Smooth by Angle, Weighted Normal</td><td>Ignored, they do not change the shape.</td></tr>
+            <tr><td class="fb">Displace and others</td><td>Written as exact planar facets, the modifier is ignored, or the object is skipped. You choose under Unsupported.</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <section id="limits">
+    <div class="wrap two">
+      <div>
+        <h2>Good to know.</h2>
+        <ul class="plain">
+          <li>Crease values are not read yet. Make sharp edges with support loops or a Bevel before the Subdivision modifier.</li>
+          <li>Converting blocks Blender until it is done. A 20-part assembly takes about 50 seconds.</li>
+          <li>Rhino reads STEP facets but not AP242 tessellated meshes, so heavy displaced meshes make large files.</li>
+        </ul>
+      </div>
+      <div>
+        <h2>Built on open source.</h2>
+        <p>StepOUT is GPL-3.0, like Blender. The geometry runs on <a href="https://dev.opencascade.org/">OpenCascade</a> through <a href="https://github.com/CadQuery/OCP">cadquery-ocp</a>. Pole regions are closed with ACC patches after Loop and Schaefer.</p>
+        <p>Found a model that converts wrong? <a href="https://github.com/tretbootskipper/stepOUT/issues">Open an issue</a> with the .blend file.</p>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>stepOUT by <a href="https://github.com/tretbootskipper">tretbootskipper</a></span>
+    <span><a href="https://github.com/tretbootskipper/stepOUT/blob/main/CHANGELOG.md">Changelog</a> &nbsp; <a href="https://github.com/tretbootskipper/stepOUT/blob/main/LICENSE">GPL-3.0</a></span>
+  </div>
+</footer>
+
+<script>
+  (function () {
+    var captions = {
+      subd: "A concept watch in Blender: 16 parts built with Bevel, Mirror, Subdivision and Boolean modifiers.",
+      packed: "Packed: 2,088 NURBS surfaces across 11 parts. Each colour is one surface.",
+      unpacked: "Unpacked: 10,587 NURBS surfaces, one per cage face. The modelled layout carries over to your NURBS application."
+    };
+    var buttons = document.querySelectorAll(".switch button");
+    var imgs = document.querySelectorAll(".viewer-frame img");
+    var cap = document.getElementById("caption");
+    buttons.forEach(function (b) {
+      b.addEventListener("click", function () {
+        var v = b.getAttribute("data-view");
+        buttons.forEach(function (x) { x.setAttribute("aria-pressed", x === b ? "true" : "false"); });
+        imgs.forEach(function (im) { im.classList.toggle("on", im.getAttribute("data-img") === v); });
+        cap.textContent = captions[v];
+      });
+    });
+    var box = document.getElementById("demo-packed");
+    var img = document.getElementById("pack-img");
+    var fc = document.getElementById("pack-caption");
+    var faces = document.getElementById("demo-faces");
+    box.addEventListener("change", function () {
+      if (box.checked) {
+        img.src = "img/packed.png"; img.alt = "Demo handset, packed: 48 NURBS surfaces";
+        fc.textContent = "Packed: 48 surfaces. Corners at poles keep their own surface.";
+        faces.textContent = "48 faces";
+      } else {
+        img.src = "img/unpacked.png"; img.alt = "Demo handset, unpacked: 273 NURBS surfaces";
+        fc.textContent = "Unpacked: 273 surfaces, one per cage face.";
+        faces.textContent = "273 faces";
+      }
+    });
+  })();
+</script>
+</body>
+</html>
