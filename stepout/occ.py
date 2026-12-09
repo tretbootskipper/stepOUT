@@ -302,32 +302,58 @@ def region_surface(reg, tol=1e-6):
     return srf
 
 FIT_TOL = 1e-4     # mm, fit tolerance of the pole faces (set from the panel)
-FIT_N = 17
+FIT_N = 17   # kept for compatibility; see FIT_STEPS
 SEW_TOL = 1e-3         # sample points per direction
 fit_report = []
 
-def fit_group(items, n=FIT_N, tol=None):
-    """All sub-patches of an irregular cage face -> one B-spline surface (approximation)."""
+class FitRejected(Exception):
+    pass
+
+FIT_STEPS = (17, 25, 33, 49)   # samples per direction, tried in order until the fit is accurate enough
+
+def _fit_once(items, n, tol):
     from OCP.GeomAPI import GeomAPI_PointsToBSplineSurface
     from OCP.GeomAbs import GeomAbs_C2
-    tol = FIT_TOL
+    from OCP.Approx import Approx_IsoParametric
     grid = sc.sample_group(items, n)
     A = Array2_gp_Pnt(1, n, 1, n)
     for i in range(n):
         for j in range(n): A.SetValue(i + 1, j + 1, gp_Pnt(*grid[i][j]))
-    fit = GeomAPI_PointsToBSplineSurface(A, 3, 5, GeomAbs_C2, tol)
+    fit = GeomAPI_PointsToBSplineSurface(A, Approx_IsoParametric, 3, 5, GeomAbs_C2, tol)
     if not fit.IsDone():
-        raise RuntimeError("pole face fit failed")
+        return None, float("inf")
     srf = fit.Surface()
-    # check between the sample points (parameters by projection)
-    from OCP.GeomAPI import GeomAPI_ProjectPointOnSurf
-    chk = sc.sample_group(items, 2 * n - 1); worst = 0.0
-    for i in range(1, 2 * n - 1, 2):
-        for j in range(1, 2 * n - 1, 2):
-            pr = GeomAPI_ProjectPointOnSurf(gp_Pnt(*chk[i][j]), srf)
-            if pr.NbPoints(): worst = max(worst, pr.LowerDistance())
+    u0, u1, v0, v1 = srf.Bounds()
+    m = 2 * n - 1
+    chk = sc.sample_group(items, m); worst = 0.0
+    for i in range(m):
+        for j in range(m):
+            p = srf.Value(u0 + (u1 - u0) * i / (m - 1), v0 + (v1 - v0) * j / (m - 1))
+            q = chk[i][j]
+            worst = max(worst, ((p.X() - q[0]) ** 2 + (p.Y() - q[1]) ** 2 + (p.Z() - q[2]) ** 2) ** 0.5)
+    return srf, worst
+
+def fit_group(items, n=None, tol=None):
+    """All sub-patches of an irregular cage face -> one B-spline surface (approximation).
+    The samples lie on a uniform (u, v) grid of the cage face, so the fit uses exactly those
+    parameters (iso-parametric) and is checked against exact points at the same parameters,
+    on and between the samples. More samples are tried until the deviation is within 2x the
+    fit tolerance; the best fit within 10x is still accepted, otherwise FitRejected."""
+    tol = FIT_TOL
+    best = (None, float("inf"))
+    for steps in ((n,) if n else FIT_STEPS):
+        srf, worst = _fit_once(items, steps, tol)
+        if worst < best[1]:
+            best = (srf, worst)
+        if worst <= 2 * tol:
+            break
+    srf, worst = best
     fit_report.append(worst)
+    if srf is None or worst > 10 * tol:
+        raise FitRejected(f"deviation {worst:.2e} mm")
     return srf
+
+fit_fallbacks = []
 
 def patches_to_shape(patches, regions=(), pole_fit=True):
     from collections import defaultdict
@@ -339,9 +365,16 @@ def patches_to_shape(patches, regions=(), pole_fit=True):
             faces.append(BRepBuilderAPI_MakeFace(_bez(pt[0]), 1e-7).Face())
     for reg in regions:
         faces.append(BRepBuilderAPI_MakeFace(region_surface(reg), 1e-7).Face())
+    fitted = 0
     for items in groups.values():
-        faces.append(BRepBuilderAPI_MakeFace(fit_group(items), 1e-7).Face())
-    return sew_faces(faces, SEW_TOL if groups else 1e-4)
+        try:
+            faces.append(BRepBuilderAPI_MakeFace(fit_group(items), 1e-7).Face()); fitted += 1
+        except FitRejected as e:
+            # keep the exact sub-patches of this cage face instead of a bad merged surface
+            fit_fallbacks.append(str(e))
+            for pt in items:
+                faces.append(BRepBuilderAPI_MakeFace(_bez(pt[0]), 1e-7).Face())
+    return sew_faces(faces, SEW_TOL if fitted else 1e-4)
 
 class Unsupported(Exception):
     pass
@@ -495,10 +528,15 @@ def convert(o, max_level=3, merge=True, pole_fit=True, ignore_unsupported=False,
         patches, regions, st = sc.build_patches(V, F, max_level, sharp_corners=sharp, merge=True)
     else:
         (patches, st), regions = sc.build_patches(V, F, max_level, sharp_corners=sharp), []
+    fit_fallbacks.clear(); fit_report.clear()
     shape, free = patches_to_shape(patches, regions, pole_fit)
     ng = len({pt[3] for pt in patches if pt[3] is not None}) if pole_fit else 0
     st["nurbs_faces"] = len([pt for pt in patches if not pole_fit or pt[3] is None]) + len(regions) + ng
     log.append(("  " * _depth) + f"{o.name}: SubD {st}, free edges {free}")
+    if fit_report:
+        log.append(("  " * _depth) + f"  pole fits: max deviation {max(x for x in fit_report if x != float('inf')) if any(x != float('inf') for x in fit_report) else 0:.1e} mm")
+    if fit_fallbacks:
+        log.append(("  " * _depth) + f"  {len(fit_fallbacks)} pole face(s) kept as exact sub-patches (fit rejected: {fit_fallbacks[0]})")
     for m in rest:
         if m.type == "MIRROR":
             shape = mirror_shape(shape, o, m); log.append(("  " * _depth) + f"  Mirror {tuple(m.use_axis)}")

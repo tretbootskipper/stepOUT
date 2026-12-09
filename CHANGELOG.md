@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.2.3 – 2026-12-09
+
+- Fix (GitHub issue, glider model): on long, thin cage faces with several poles the merged pole surface could overshoot wildly (wings turned into large twisted flaps). Pole faces are now fitted with the known sample parameters instead of chord-length parametrisation.
+- The pole fit is now checked against exact points at the same parameters, on and between the samples. Previously the check projected onto the nearest surface point and could miss an overshooting fit.
+- Adaptive sampling: 17×17 points, then 25, 33 and 49 per direction until the fit is within 2× the fit tolerance. Fits above 10× the tolerance are replaced by the exact sub-patches of that cage face.
+- The report shows the maximum pole fit deviation per object and notes when sub-patches were kept.
+
 ## 1.2.2 – 2026-12-06
 
 - Fix: polygon cutters whose parts touch along an edge (for example letters of engraved text) were not closed after sewing, so the Boolean failed and the whole object fell back to dense facets. Meshes are now split at non-manifold edges and sewn island by island.
