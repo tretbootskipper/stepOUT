@@ -7,6 +7,7 @@
 - If the chosen side runs along the ring axis, the next axis is used and noted in the report. If a later Boolean, Bevel or Solidify fails with the moved seams, the object is converted again with the seams left in place, with a note.
 - Global setting in the StepOUT settings, override per object below the list and under *Object Properties → StepOUT*. *Off* restores the previous behaviour.
 - The report lists the closed surfaces per object and the largest remaining distance of a seam from its world plane.
+- Examples: `demo_handset.blend` now contains a scene (before, opening it showed an empty scene and the objects were not in it). Demo STEP files exported again with 1.3.0, demo images rendered again.
 
 ## 1.2.3 – 2026-12-09
 
