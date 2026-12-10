@@ -5,7 +5,7 @@
 bl_info = {
     "name": "StepOUT - SubD to NURBS / STEP",
     "author": "tretbootskipper",
-    "version": (1, 2, 3),
+    "version": (1, 3, 0),
     "blender": (4, 2, 0),
     "location": "3D Viewport > Sidebar (N) > StepOUT",
     "description": "Converts Subdivision modifier stacks (incl. Mirror, Boolean, Solidify, Bevel) exactly to NURBS and exports STEP",
@@ -101,6 +101,24 @@ def _packed_update(self, context):
         sn, on = scene.name, self.name
         bpy.app.timers.register(lambda: _refresh_one(sn, on), first_interval=0.01)
 
+SEAM_ITEMS = [("POS_X", "+X", "Seam on the +X side of closed surfaces"),
+              ("NEG_X", "-X", "Seam on the -X side of closed surfaces"),
+              ("POS_Y", "+Y", "Seam on the +Y side of closed surfaces"),
+              ("NEG_Y", "-Y", "Seam on the -Y side of closed surfaces (back in the front view)"),
+              ("POS_Z", "+Z", "Seam on the +Z side of closed surfaces (top)"),
+              ("NEG_Z", "-Z", "Seam on the -Z side of closed surfaces (bottom)"),
+              ("OFF", "Off", "Leave the seam where the region growing starts (behaviour before 1.3.0)")]
+SEAM_DESC = ("Where the seam of closed NURBS surfaces (rings) goes: on the iso-curve that lies furthest towards "
+             "this world direction. Exact - geometry and face count do not change. If the direction runs along "
+             "the ring axis, the next axis is used and noted in the report")
+
+def _seam_scene_update(self, context):
+    for it in self.items:
+        o = bpy.data.objects.get(it.obj)
+        if o is not None and getattr(o, "stepout_seam_side", "GLOBAL") == "GLOBAL" and bpy.data.objects.get(it.obj + PREVIEW_SUFFIX):
+            sn, on = context.scene.name, it.obj
+            bpy.app.timers.register(lambda sn=sn, on=on: _refresh_one(sn, on), first_interval=0.01)
+
 # ---------------------------------------------------------------- list <-> viewport highlight
 def _index_update(self, context):
     if _SYNC["busy"] or not (0 <= self.index < len(self.items)):
@@ -190,6 +208,8 @@ class STEPOUT_Settings(PropertyGroup):
         ("IGNORE", "Ignore modifier", "Leave out unsupported modifiers after Subdivision (smooth NURBS)"),
         ("SKIP", "Skip object", "Do not export the object")],
         description="What happens with objects that cannot be converted to NURBS")
+    seam_side: EnumProperty(name="Seam side", default="NEG_Y", items=SEAM_ITEMS, update=_seam_scene_update,
+        description=SEAM_DESC)
     preview_defl: FloatProperty(name="Preview accuracy", default=0.05, min=0.0005, max=1.0, precision=4, unit="LENGTH",
         description="Tessellation accuracy of the preview mesh")
     hide_originals: BoolProperty(name="Hide originals", default=True,
@@ -202,7 +222,7 @@ class STEPOUT_Settings(PropertyGroup):
     last_info: StringProperty()
 
 def _settings_of(s):
-    return dict(max_level=s.max_level, fit_tol=s.fit_tol, sew_tol=s.sew_tol, fallback=s.fallback)
+    return dict(max_level=s.max_level, fit_tol=s.fit_tol, sew_tol=s.sew_tol, fallback=s.fallback, seam_side=s.seam_side)
 
 def _targets(context):
     """Selected objects; preview objects stand for their originals. Nothing selected -> the list."""
@@ -385,6 +405,11 @@ class STEPOUT_PT_panel(Panel):
                     first = it.msg.split("\n")[0]
                     for k in range(0, min(len(first), 270), 90):
                         box.label(text=first[k:k + 90])
+                ob = bpy.data.objects.get(it.obj)
+                if ob is not None:
+                    r3 = box.row(align=True)
+                    r3.enabled = bool(ob.stepout_packed)
+                    r3.prop(ob, "stepout_seam_side", text=f"Seam side ({it.obj})")
                 r2 = box.row(align=True)
                 r2.operator("stepout.copy_message", text="Copy message", icon="COPYDOWN")
                 r2.operator("stepout.copy_report", text="Copy report", icon="TEXT")
@@ -392,6 +417,7 @@ class STEPOUT_PT_panel(Panel):
         b = L.box()
         b.prop(s, "show_settings", icon="TRIA_DOWN" if s.show_settings else "TRIA_RIGHT", emboss=False)
         if s.show_settings:
+            b.prop(s, "seam_side")
             b.prop(s, "max_level"); b.prop(s, "fit_tol"); b.prop(s, "sew_tol"); b.prop(s, "fallback")
             b.prop(s, "preview_defl"); b.prop(s, "hide_originals"); b.prop(s, "pcurves")
 
@@ -402,6 +428,8 @@ class STEPOUT_PT_object(Panel):
         return context.object is not None and context.object.type in {"MESH", "FONT", "CURVE"}
     def draw(self, context):
         self.layout.prop(context.object, "stepout_packed")
+        r = self.layout.row(); r.enabled = bool(context.object.stepout_packed)
+        r.prop(context.object, "stepout_seam_side")
 
 classes = (STEPOUT_OT_install_occ, STEPOUT_Prefs, STEPOUT_Item, STEPOUT_Settings, STEPOUT_OT_preview, STEPOUT_OT_clear,
            STEPOUT_OT_set_packed, STEPOUT_OT_copy_message, STEPOUT_OT_copy_report, STEPOUT_OT_export, STEPOUT_UL_items, STEPOUT_PT_panel, STEPOUT_PT_object)
@@ -415,6 +443,9 @@ def register():
     bpy.types.Object.stepout_packed = BoolProperty(name="Packed", default=True, update=_packed_update,
         description="Packed: regular regions merged into large NURBS surfaces. "
                     "Unpacked: one NURBS surface per cage face, easier to edit in a NURBS application")
+    bpy.types.Object.stepout_seam_side = EnumProperty(name="Seam side", default="GLOBAL", update=_packed_update,
+        items=[("GLOBAL", "Global", "Use the seam side from the StepOUT settings")] + SEAM_ITEMS,
+        description=SEAM_DESC + ". Only packed surfaces can be closed")
     bpy.types.TOPBAR_MT_file_export.append(menu_export)
     if _on_depsgraph not in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.append(_on_depsgraph)
@@ -423,6 +454,7 @@ def unregister():
     if _on_depsgraph in bpy.app.handlers.depsgraph_update_post:
         bpy.app.handlers.depsgraph_update_post.remove(_on_depsgraph)
     bpy.types.TOPBAR_MT_file_export.remove(menu_export)
+    del bpy.types.Object.stepout_seam_side
     del bpy.types.Object.stepout_packed
     del bpy.types.Scene.stepout
     for c in reversed(classes): bpy.utils.unregister_class(c)

@@ -1,5 +1,13 @@
 # Changelog
 
+## 1.3.0 – 2026-12-10
+
+- New: **Seam side.** A packed surface that runs all the way around a ring of quads is closed and has a seam. Until now the seam lay wherever the merge happened to start, which depends on the face order of the cage. It is now placed on a chosen side of the part (+X, −X, +Y, −Y, +Z, −Z; default −Y), on the iso-curve that lies flattest in a world plane x, y or z = const. The seam can lie anywhere on the ring, also between two edge loops.
+- Exact: the patch columns are only re-ordered and the surface is cut by knot insertion. Geometry, number of surfaces and validity do not change.
+- If the chosen side runs along the ring axis, the next axis is used and noted in the report. If a later Boolean, Bevel or Solidify fails with the moved seams, the object is converted again with the seams left in place, with a note.
+- Global setting in the StepOUT settings, override per object below the list and under *Object Properties → StepOUT*. *Off* restores the previous behaviour.
+- The report lists the closed surfaces per object and the largest remaining distance of a seam from its world plane.
+
 ## 1.2.3 – 2026-12-09
 
 - Fix (GitHub issue, glider model): on long, thin cage faces with several poles the merged pole surface could overshoot wildly (wings turned into large twisted flaps). Pole faces are now fitted with the known sample parameters instead of chord-length parametrisation.

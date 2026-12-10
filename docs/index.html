@@ -221,10 +221,10 @@
       <h1>SubD in Blender. <span class="out">Exact NURBS out.</span></h1>
       <p class="lede">A free Blender add-on that turns your Subdivision modifier stack into NURBS and STEP for CAD, without the trip through Rhino.</p>
       <div class="actions">
-        <a class="btn btn-primary" href="https://github.com/tretbootskipper/stepOUT/raw/main/dist/stepout_1.2.3.zip">Download add-on</a>
+        <a class="btn btn-primary" href="https://github.com/tretbootskipper/stepOUT/raw/main/dist/stepout_1.3.0.zip">Download add-on</a>
         <a class="btn btn-ghost" href="https://github.com/tretbootskipper/stepOUT">View source</a>
       </div>
-      <p class="meta">Version 1.2.3 for Blender 4.2 and newer. GPL-3.0.</p>
+      <p class="meta">Version 1.3.0 for Blender 4.2 and newer. GPL-3.0.</p>
     </div>
 
     <div class="viewer">
@@ -288,6 +288,7 @@
       <div>
         <h2>Packed or unpacked, per object.</h2>
         <p>Packed merges regular regions into a few large surfaces: clean data for the client. Unpacked keeps one NURBS surface per cage face, so the layout you modelled carries over to Rhino, Alias or Fusion for further work.</p>
+        <p>A packed surface that runs all the way around a ring has a seam. StepOUT puts it on the side you choose (default −Y), on the iso-curve that lies flattest in a world plane, so profiles taken there are clean. The surface is only re-parametrised: same geometry, same number of surfaces.</p>
         <p>After <strong>NURBS Preview</strong>, every converted object appears in a list. Untick <strong>Packed</strong> and the preview of that object updates; the export uses the same setting.</p>
         <div class="panel" aria-label="Example of the StepOUT object list">
           <p class="panel-title">SubD to NURBS / STEP</p>
@@ -322,7 +323,7 @@
       <div>
         <h2>Install in four steps.</h2>
         <ol class="steps">
-          <li><p><strong>Download</strong> <a href="https://github.com/tretbootskipper/stepOUT/raw/main/dist/stepout_1.2.3.zip">stepout_1.2.3.zip</a>.</p></li>
+          <li><p><strong>Download</strong> <a href="https://github.com/tretbootskipper/stepOUT/raw/main/dist/stepout_1.3.0.zip">stepout_1.3.0.zip</a>.</p></li>
           <li><p><strong>Install the zip</strong> in Blender under Edit, Preferences, Add-ons, Install from Disk, and enable <em>StepOUT - SubD to NURBS / STEP</em>.</p></li>
           <li><p><strong>Install OpenCascade</strong> with the button in the add-on preferences. It downloads cadquery-ocp 8.0.1, about 130 MB, and Blender waits a few minutes while pip runs.</p></li>
           <li><p><strong>Open the StepOUT tab</strong> in the 3D viewport sidebar (N), select objects and click NURBS Preview or Export STEP.</p></li>

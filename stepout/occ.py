@@ -280,8 +280,8 @@ def _bez(B):
         for j in range(4): A.SetValue(i + 1, j + 1, gp_Pnt(*B[i][j]))
     return Geom_BezierSurface(A)
 
-def region_surface(reg, tol=1e-6):
-    """Rectangle of Bezier patches -> one B-spline surface (exact, knots removed where C2)."""
+def _composite(reg, tol=1e-6):
+    """Rectangle of Bezier patches -> one B-spline surface, all patch joints still as knots."""
     from OCP.collections import Array2_Geom_BezierSurface
     from OCP.GeomConvert import GeomConvert_CompBezierSurfacesToBSplineSurface
     from OCP.Geom import Geom_BSplineSurface
@@ -292,8 +292,153 @@ def region_surface(reg, tol=1e-6):
     cv = GeomConvert_CompBezierSurfacesToBSplineSurface(arr, tol, True)
     if not cv.IsDone():
         raise RuntimeError("merging failed")
-    srf = Geom_BSplineSurface(cv.Poles(), cv.UKnots(), cv.VKnots(), cv.UMultiplicities(), cv.VMultiplicities(),
-                              cv.UDegree(), cv.VDegree())
+    return Geom_BSplineSurface(cv.Poles(), cv.UKnots(), cv.VKnots(), cv.UMultiplicities(), cv.VMultiplicities(),
+                               cv.UDegree(), cv.VDegree())
+
+# ---------------------------------------------------------------- seam placement
+# A packed region that runs all the way around a ring of quads becomes a closed surface after
+# sewing; its seam is the iso-curve where the region starts. By default that start depends on
+# the face order of the cage. Here the seam is moved - exactly, by re-ordering the Bezier
+# columns and cutting with knot insertion - to the iso-curve that lies furthest towards the
+# chosen world direction. Geometry and face count do not change.
+SEAM_SIDE = "NEG_Y"           # set from the panel / per object; "OFF" keeps the old behaviour
+SIDES = {"POS_X": (1, 0, 0), "NEG_X": (-1, 0, 0), "POS_Y": (0, 1, 0), "NEG_Y": (0, -1, 0),
+         "POS_Z": (0, 0, 1), "NEG_Z": (0, 0, -1)}
+SIDE_LABEL = {"POS_X": "+X", "NEG_X": "-X", "POS_Y": "+Y", "NEG_Y": "-Y", "POS_Z": "+Z", "NEG_Z": "-Z"}
+_SIDE_ORDER = {"X": "YZ", "Y": "XZ", "Z": "YX"}   # fallback axes (same sign) if the side runs along the ring axis
+RING_TOL = 1e-6               # mm, coincidence of the two region ends
+seam_report = []
+seam_touched = [False]        # a seam was moved during the current object (incl. cutters)
+
+def _near(p, q, tol):
+    return abs(p[0] - q[0]) <= tol and abs(p[1] - q[1]) <= tol and abs(p[2] - q[2]) <= tol
+
+def _sub(p, q):
+    return (p[0] - q[0], p[1] - q[1], p[2] - q[2])
+
+def ring_u(reg, tol=RING_TOL):
+    """True if the last column of patches meets the first one again (position and tangent)."""
+    if len(reg) < 3:
+        return False
+    for j in range(len(reg[0])):
+        A, B = reg[-1][j], reg[0][j]
+        for b in range(4):
+            if not _near(A[3][b], B[0][b], tol) or not _near(_sub(A[3][b], A[2][b]), _sub(B[1][b], B[0][b]), tol):
+                return False
+    return True
+
+def ring_v(reg, tol=RING_TOL):
+    if len(reg[0]) < 3:
+        return False
+    for i in range(len(reg)):
+        A, B = reg[i][-1], reg[i][0]
+        for a in range(4):
+            if not _near(A[a][3], B[a][0], tol) or not _near(_sub(A[a][3], A[a][2]), _sub(B[a][1], B[a][0]), tol):
+                return False
+    return True
+
+def _seam_param(srf, n, side, along_u):
+    """Seam position on a ring: on the chosen side of the ring, the iso-curve that lies flattest in a
+    world plane x, y or z = const; among equally flat ones the one furthest towards the side.
+    If the side does not separate the ring (it runs along the ring axis), the next axis is used.
+    -> (patch column, fraction inside it, side used, flatness in mm, plane axis) or None."""
+    knots = [(srf.UKnot if along_u else srf.VKnot)(k + 1) for k in range(n + 1)]
+    lo, hi = (srf.VKnot(1), srf.VKnot(srf.NbVKnots())) if along_u else (srf.UKnot(1), srf.UKnot(srf.NbUKnots()))
+    cross = [lo + (hi - lo) * k / 32 for k in range(33)]
+    period = knots[-1] - knots[0]
+    wrap = lambda t: knots[0] + (t - knots[0]) % period
+
+    def pts(t):
+        t = wrap(t)
+        return [(lambda q: (q.X(), q.Y(), q.Z()))(srf.Value(t, c) if along_u else srf.Value(c, t)) for c in cross]
+
+    def centroid(ps):
+        return tuple(sum(p[k] for p in ps) / len(ps) for k in range(3))
+
+    def spread(ps, k):
+        vals = [p[k] for p in ps]
+        return max(vals) - min(vals)
+
+    m = 8
+    ts = [knots[i] + (knots[i + 1] - knots[i]) * s_ / m for i in range(n) for s_ in range(m)]
+    P = [pts(t) for t in ts]
+    C = [centroid(ps) for ps in P]
+    mid = centroid(C)
+    size = max(sum((c[k] - mid[k]) ** 2 for k in range(3)) ** 0.5 for c in C)
+    if size <= 0:
+        return None
+    sign, ax = side[:3], side[-1]
+    for cand in [side] + [f"{sign}_{a}" for a in _SIDE_ORDER[ax]]:
+        d = SIDES[cand]
+        S = [sum(c[k] * d[k] for k in range(3)) for c in C]
+        if max(S) - min(S) < 0.2 * size:
+            continue                                   # side runs along the ring axis: next axis
+        thr = (max(S) + min(S)) / 2; smax = max(S)
+        lam = 1e-3                                     # tie-break towards the side, mm per mm
+
+        def J(t, k, ps=None):
+            ps = ps or pts(t)
+            return spread(ps, k) + lam * (smax - sum(centroid(ps)[q] * d[q] for q in range(3)))
+
+        okk = [i for i in range(len(ts)) if S[i] >= thr]
+        best = min(((J(ts[i], k, P[i]), i, k) for i in okk for k in range(3)))
+        _, i0, nk = best
+        a = ts[i0 - 1] if i0 > 0 else ts[-1] - period
+        b = ts[i0 + 1] if i0 + 1 < len(ts) else ts[0] + period
+        g = (5 ** 0.5 - 1) / 2
+        x1, x2 = b - g * (b - a), a + g * (b - a); f1, f2 = J(x1, nk), J(x2, nk)
+        for _ in range(40):
+            if f1 > f2:
+                a, x1, f1 = x1, x2, f2; x2 = a + g * (b - a); f2 = J(x2, nk)
+            else:
+                b, x2, f2 = x2, x1, f1; x1 = b - g * (b - a); f1 = J(x1, nk)
+        t = wrap((a + b) / 2)
+        if J(t, nk) > best[0]:                         # refinement must not make it worse
+            t = ts[i0]
+        i = max(q for q in range(n) if knots[q] <= t + 1e-12)
+        frac = (t - knots[i]) / (knots[i + 1] - knots[i])
+        if frac > 1 - 1e-6:
+            i, frac = (i + 1) % n, 0.0
+        elif frac < 1e-6:
+            frac = 0.0
+        return i, frac, cand, spread(pts(t), nk), "XYZ"[nk]
+    return None
+
+def region_surface(reg, tol=1e-6, side=None):
+    """Rectangle of Bezier patches -> one B-spline surface (exact, knots removed where C2).
+    Closed regions (rings) get their seam on the chosen side, see SEAM_SIDE."""
+    side = SEAM_SIDE if side is None else side
+    nu, nv = len(reg), len(reg[0])
+    ru = side in SIDES and ring_u(reg)
+    rv = side in SIDES and ring_v(reg)
+    cut = None
+    if ru or rv:
+        base = _composite(reg, tol)
+        iu = fu = iv = fv = 0
+        if ru:
+            r = _seam_param(base, nu, side, True)
+            if r: iu, fu = r[0], r[1]
+            seam_report.append(r[2:] if r else None)
+        if rv:
+            r = _seam_param(base, nv, side, False)
+            if r: iv, fv = r[0], r[1]
+            seam_report.append(r[2:] if r else None)
+        if iu or fu or iv or fv:
+            seam_touched[0] = True
+        reg = reg[iu:] + reg[:iu]
+        if fu: reg = reg + [reg[0]]
+        reg = [col[iv:] + col[:iv] for col in reg]
+        if fv: reg = [col + [col[0]] for col in reg]
+        if fu or fv:
+            cut = (fu, fv)
+    srf = _composite(reg, tol)
+    if cut:
+        fu, fv = cut
+        U = [srf.UKnot(k) for k in range(1, srf.NbUKnots() + 1)]
+        Vk = [srf.VKnot(k) for k in range(1, srf.NbVKnots() + 1)]
+        u0, u1 = (U[0] + fu * (U[1] - U[0]), U[nu] + fu * (U[nu + 1] - U[nu])) if fu else (U[0], U[-1])
+        v0, v1 = (Vk[0] + fv * (Vk[1] - Vk[0]), Vk[nv] + fv * (Vk[nv + 1] - Vk[nv])) if fv else (Vk[0], Vk[-1])
+        srf.Segment(u0, u1, v0, v1)
     # reduce inner knots to multiplicity 1 (C2), only where exact
     for i in range(srf.NbUKnots() - 1, 1, -1):
         srf.RemoveUKnot(i, 1, tol)
@@ -302,8 +447,7 @@ def region_surface(reg, tol=1e-6):
     return srf
 
 FIT_TOL = 1e-4     # mm, fit tolerance of the pole faces (set from the panel)
-FIT_N = 17   # kept for compatibility; see FIT_STEPS
-SEW_TOL = 1e-3         # sample points per direction
+SEW_TOL = 1e-3     # mm, sewing tolerance next to fitted pole faces (set from the panel)
 fit_report = []
 
 class FitRejected(Exception):
@@ -355,7 +499,7 @@ def fit_group(items, n=None, tol=None):
 
 fit_fallbacks = []
 
-def patches_to_shape(patches, regions=(), pole_fit=True):
+def patches_to_shape(patches, regions=(), pole_fit=True, side=None):
     from collections import defaultdict
     faces = []; groups = defaultdict(list)
     for pt in patches:
@@ -364,7 +508,7 @@ def patches_to_shape(patches, regions=(), pole_fit=True):
         else:
             faces.append(BRepBuilderAPI_MakeFace(_bez(pt[0]), 1e-7).Face())
     for reg in regions:
-        faces.append(BRepBuilderAPI_MakeFace(region_surface(reg), 1e-7).Face())
+        faces.append(BRepBuilderAPI_MakeFace(region_surface(reg, side=side), 1e-7).Face())
     fitted = 0
     for items in groups.values():
         try:
@@ -504,7 +648,12 @@ def mesh_object_shape(o):
     return c, npoly, free
 
 
-def convert(o, max_level=3, merge=True, pole_fit=True, ignore_unsupported=False, _depth=0):
+def seam_side_of(o):
+    """Seam side of an object: its own setting, or the global one (SEAM_SIDE)."""
+    s = getattr(o, "stepout_seam_side", "GLOBAL")
+    return SEAM_SIDE if s in ("GLOBAL", "", None) else s
+
+def convert(o, max_level=3, merge=True, pole_fit=True, ignore_unsupported=False, _depth=0, _side=None):
     allm = list(o.modifiers) if hasattr(o, "modifiers") else []
     sub = next((m for m in allm if m.type == "SUBSURF" and m.show_viewport), None)
     if o.type != "MESH" or sub is None:
@@ -528,8 +677,9 @@ def convert(o, max_level=3, merge=True, pole_fit=True, ignore_unsupported=False,
         patches, regions, st = sc.build_patches(V, F, max_level, sharp_corners=sharp, merge=True)
     else:
         (patches, st), regions = sc.build_patches(V, F, max_level, sharp_corners=sharp), []
-    fit_fallbacks.clear(); fit_report.clear()
-    shape, free = patches_to_shape(patches, regions, pole_fit)
+    fit_fallbacks.clear(); fit_report.clear(); seam_report.clear()
+    side = _side or seam_side_of(o)
+    shape, free = patches_to_shape(patches, regions, pole_fit, side)
     ng = len({pt[3] for pt in patches if pt[3] is not None}) if pole_fit else 0
     st["nurbs_faces"] = len([pt for pt in patches if not pole_fit or pt[3] is None]) + len(regions) + ng
     log.append(("  " * _depth) + f"{o.name}: SubD {st}, free edges {free}")
@@ -537,13 +687,24 @@ def convert(o, max_level=3, merge=True, pole_fit=True, ignore_unsupported=False,
         log.append(("  " * _depth) + f"  pole fits: max deviation {max(x for x in fit_report if x != float('inf')) if any(x != float('inf') for x in fit_report) else 0:.1e} mm")
     if fit_fallbacks:
         log.append(("  " * _depth) + f"  {len(fit_fallbacks)} pole face(s) kept as exact sub-patches (fit rejected: {fit_fallbacks[0]})")
+    if seam_report:
+        placed = [r for r in seam_report if r]
+        txt = f"  seams: {len(seam_report)} closed surface(s), side {SIDE_LABEL[side]}"
+        moved = [r for r in placed if r[0] != side]
+        if moved:
+            txt += f" ({len(moved)} along the ring axis, used {', '.join(sorted({SIDE_LABEL[r[0]] for r in moved}))})"
+        if placed:
+            txt += f", seam off its world plane by at most {max(r[1] for r in placed):.1e} mm"
+        if len(placed) < len(seam_report):
+            txt += f", {len(seam_report) - len(placed)} left in place (no usable side)"
+        log.append(("  " * _depth) + txt)
     for m in rest:
         if m.type == "MIRROR":
             shape = mirror_shape(shape, o, m); log.append(("  " * _depth) + f"  Mirror {tuple(m.use_axis)}")
         elif m.type == "BOOLEAN":
             if m.operand_type != "OBJECT" or m.object is None:
                 raise Unsupported(f"Boolean '{m.name}' with a collection operand")
-            tool = convert(m.object, max_level, merge, pole_fit, ignore_unsupported, _depth + 1)
+            tool = convert(m.object, max_level, merge, pole_fit, ignore_unsupported, _depth + 1, _side)
             tool = fuse_all(tool)
             op = {"DIFFERENCE": BRepAlgoAPI_Cut, "UNION": BRepAlgoAPI_Fuse, "INTERSECT": BRepAlgoAPI_Common}[m.operation]
             if is_solid(shape):
@@ -565,10 +726,25 @@ def convert(o, max_level=3, merge=True, pole_fit=True, ignore_unsupported=False,
             log.append(("  " * _depth) + f"  Modifier {m.name} ({m.type}) ignored")
     return shape
 
+def _convert_seam_safe(o, settings, merge):
+    """convert(); if a later operation fails after seams were moved, convert again with the seams
+    left in place, and say so."""
+    ign = settings["fallback"] == "IGNORE"
+    seam_touched[0] = False
+    try:
+        return convert(o, settings["max_level"], merge, True, ign), ""
+    except Unsupported as e:
+        if not seam_touched[0]:
+            raise
+        log.clear()
+        sh = convert(o, settings["max_level"], merge, True, ign, _side="OFF")
+        return sh, f"NOTE: seam side not possible ({e}), seams left at their original place. "
+
 def convert_selected(objs, settings, progress=None):
     """-> list (name, shape|None, kind, message). kind: NURBS | NURBS! | Mesh | skipped | Error"""
-    global FIT_TOL, SEW_TOL
+    global FIT_TOL, SEW_TOL, SEAM_SIDE
     FIT_TOL, SEW_TOL = settings["fit_tol"], settings["sew_tol"]
+    SEAM_SIDE = settings.get("seam_side", SEAM_SIDE)
     out = []
     for k, o in enumerate(objs):
         if progress: progress(k)
@@ -578,7 +754,7 @@ def convert_selected(objs, settings, progress=None):
             # packed: regular regions merged into large surfaces; unpacked: one surface per cage face
             note = ""
             try:
-                sh = convert(o, settings["max_level"], packed, True, settings["fallback"] == "IGNORE")
+                sh, note = _convert_seam_safe(o, settings, packed)
                 if not packed and check_valid(sh, detail=True) is False:
                     raise Unsupported("unpacked result invalid")
             except Unsupported as e:
@@ -586,8 +762,8 @@ def convert_selected(objs, settings, progress=None):
                     raise
                 # some operations (e.g. Solidify offset) only succeed on packed surfaces
                 log.clear()
-                sh = convert(o, settings["max_level"], True, True, settings["fallback"] == "IGNORE")
-                note = f"NOTE: unpacked not possible ({e}), converted packed. "
+                sh, note2 = _convert_seam_safe(o, settings, True)
+                note = f"NOTE: unpacked not possible ({e}), converted packed. " + note2
             v = check_valid(sh, detail=True)
             if v is False:
                 raise Unsupported("NURBS result empty or invalid (OpenCascade check)")

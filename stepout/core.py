@@ -16,7 +16,7 @@ def halfedges(F):
     return H
 
 def topo(F, nv):
-    """Valenz, Randvertices, Randnachbarn."""
+    """Valence, boundary vertices, boundary neighbours."""
     ef = defaultdict(int)
     for f in F:
         n = len(f)

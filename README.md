@@ -12,6 +12,7 @@ Industrial designers like to model free-form shapes in Blender with a modifier s
 
 - **Exact where it can be.** Regular areas of a Catmull-Clark surface are bicubic B-splines. StepOUT computes them from the cage before the Subdivision modifier, so they are the same surface Blender shows, not a fitted copy. Only at poles (vertices with 3 or 5+ edges) is the surface approximated: typically within 0.0001 mm, at most 0.001 mm on very irregular cages. If a fit cannot reach that, the exact sub-patches are kept instead.
 - **Your stack, rebuilt in CAD.** Mirror, Boolean, Solidify and Bevel after the Subdivision modifier are redone on the NURBS bodies in OpenCascade, so a Boolean pocket becomes a real NURBS pocket.
+- **Seams where you want them.** A packed surface that runs all the way around a ring closes on itself and has a seam. StepOUT puts that seam on a chosen side of the part (default −Y, the back in Blender's front view), on the iso-curve that lies flattest in a world plane x, y or z = const. The surface is only re-parametrised, so geometry and number of surfaces stay the same.
 - **Packed or unpacked, per object.** Packed merges regular regions into a few large surfaces. Unpacked gives one NURBS surface per cage face, which is easier to edit further in a NURBS application.
 - **STEP for the client.** AP214, millimetres, one named part per object.
 
@@ -35,7 +36,7 @@ The demo handset in [`examples`](examples):
 
 ## Install
 
-1. Download `stepout_1.2.3.zip` from the [`dist`](dist) folder.
+1. Download `stepout_1.3.0.zip` from the [`dist`](dist) folder.
 2. In Blender: **Edit → Preferences → Add-ons → Install from Disk**, choose the zip and enable **StepOUT - SubD to NURBS / STEP**.
 3. Expand the add-on in the preferences and click **Install OpenCascade**. This downloads [cadquery-ocp](https://pypi.org/project/cadquery-ocp/) 8.0.1 (about 130 MB including dependencies) into Blender's user scripts folder. Blender is blocked for a few minutes while pip runs.
 4. Open the sidebar in the 3D viewport (N) and switch to the **StepOUT** tab.
@@ -54,7 +55,9 @@ If you already have OpenCascade somewhere else, enter that folder as **OpenCasca
 
 Below the list, **Copy message** copies the message of the selected entry and **Copy report** the whole report, with StepOUT and Blender versions. Paste it into an issue if a model does not convert.
 
-The export is also available under **File → Export → STEP (.step) via StepOUT**. The Packed setting is stored per object in the .blend file and also shown under *Object Properties → StepOUT*.
+Below the list, **Seam side** sets the seam side for the selected object; *Global* uses the value from the settings.
+
+The export is also available under **File → Export → STEP (.step) via StepOUT**. The Packed and Seam side settings are stored per object in the .blend file and also shown under *Object Properties → StepOUT*.
 
 Try it with [`examples/demo_handset.blend`](examples): the two STEP files next to it are the packed and the unpacked result.
 
@@ -62,6 +65,7 @@ Try it with [`examples/demo_handset.blend`](examples): the two STEP files next t
 
 | Setting | What it does | Default |
 | --- | --- | --- |
+| Seam side | Where the seam of closed (ring-shaped) packed surfaces goes: +X, −X, +Y, −Y, +Z, −Z or *Off* (where the merge starts, as before 1.3.0). If the side runs along the ring axis, the next axis is used (Y → X → Z, X → Y → Z, Z → Y → X, same sign) and the report says so. Can be overridden per object | −Y |
 | Pole refinement levels | Catmull-Clark levels around poles before the rest is closed with ACC patches | 3 |
 | Fit tolerance | Target deviation of the surfaces fitted at poles; more samples are used until it is met, fits above 10× the tolerance are replaced by exact sub-patches | 0.0001 mm |
 | Sewing tolerance | Tolerance for sewing next to fitted surfaces | 0.001 mm |
@@ -94,8 +98,9 @@ Objects without a Subdivision modifier (plain meshes, text) are written as plana
 3. **Refine poles.** Faces at poles, triangles and n-gons are subdivided locally, up to three levels; every sub-face that becomes regular is exact again.
 4. **Close the rest.** What remains at a pole is closed with ACC patches (Loop & Schaefer, *Approximating Catmull-Clark Subdivision Surfaces with Bicubic Patches*, 2008), which meet their neighbours without gaps.
 5. **Merge.** Packed: rectangles of regular faces become one C2 B-spline surface with the minimum number of control points. Both modes: the sub-patches of each irregular face are fitted into one surface through a grid of exact points with known parameters (17×17, up to 49×49 where needed), and the fit is checked against exact points between the samples.
-6. **Sew and rebuild the stack.** OpenCascade sews the faces into solids and redoes Mirror, Boolean, Solidify and Bevel.
-7. **Check and write.** Every result must contain faces and pass OpenCascade's checks before it is written to STEP. Parts whose faces and shells are valid but which fail the final solid check are exported and marked *NURBS!* in the list, so you can look at them in your CAD application.
+6. **Place seams.** A packed region that closes on itself becomes a closed surface. Its seam is moved, exactly, to the chosen side: the patch columns are re-ordered and the surface is cut by knot insertion at the iso-curve that lies flattest in a world plane, among those on that side. The report gives the largest remaining distance of a seam from its plane. If a later operation (Boolean, Bevel, Solidify) fails with the moved seams, the object is converted again with the seams left in place, with a note.
+7. **Sew and rebuild the stack.** OpenCascade sews the faces into solids and redoes Mirror, Boolean, Solidify and Bevel.
+8. **Check and write.** Every result must contain faces and pass OpenCascade's checks before it is written to STEP. Parts whose faces and shells are valid but which fail the final solid check are exported and marked *NURBS!* in the list, so you can look at them in your CAD application.
 
 ## Limitations
 
